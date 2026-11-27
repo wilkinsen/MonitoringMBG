@@ -298,3 +298,577 @@ td { color: #1e293b; }
   .main-content { padding: 14px; }
   .kpi-grid, .form-row-2, .map-waypoints { grid-template-columns: 1fr; }
 }
+
+
+/* ==========================================
+   RESPONSIVE DESIGN - MONITORING MBG
+   Desktop, Laptop, Tablet, dan Mobile
+========================================== */
+
+/* Mencegah elemen melebar keluar layar */
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
+.app-container {
+  width: 100%;
+  min-height: 100vh;
+}
+
+/* Memastikan elemen grid tidak memaksa lebar */
+.kpi-grid,
+.mid-grid,
+.bottom-grid,
+.card,
+.card-flex,
+.topbar,
+.topbar > div {
+  min-width: 0;
+}
+
+/* Peta dan grafik memiliki ukuran yang stabil */
+#routeMap {
+  width: 100%;
+  height: 360px;
+  min-height: 300px;
+  flex: none;
+}
+
+.chart-box {
+  width: 100%;
+  height: 300px;
+  min-height: 250px;
+  flex: none;
+}
+
+.chart-box canvas {
+  max-width: 100%;
+}
+
+/* Tabel dapat digeser tanpa membuat halaman melebar */
+.table-wrapper {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+table {
+  min-width: 760px;
+}
+
+/* Input dan tombol lebih nyaman digunakan */
+input,
+select,
+button {
+  max-width: 100%;
+}
+
+button,
+select,
+input {
+  min-height: 38px;
+}
+
+/* ==========================================
+   LAPTOP DAN TABLET LANDSCAPE
+========================================== */
+
+@media (max-width: 1100px) {
+  .sidebar {
+    width: 210px;
+    min-width: 210px;
+    max-width: 210px;
+  }
+
+  .main-content {
+    padding: 18px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mid-grid,
+  .bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card-flex {
+    height: auto;
+  }
+
+  #routeMap {
+    height: 350px;
+  }
+}
+
+/* ==========================================
+   TABLET PORTRAIT
+========================================== */
+
+@media (max-width: 900px) {
+  .app-container {
+    min-height: 100vh;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sidebar {
+    width: 185px;
+    min-width: 185px;
+    max-width: 185px;
+    height: auto;
+    min-height: 100vh;
+    position: relative;
+  }
+
+  .main-content {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+    padding: 16px;
+  }
+
+  .topbar {
+    align-items: flex-start;
+  }
+
+  .topbar h1 {
+    font-size: 21px;
+  }
+
+  .topbar-badges {
+    flex-wrap: wrap;
+  }
+
+  .card {
+    padding: 15px;
+  }
+
+  .header-actions {
+    max-width: 100%;
+  }
+
+  .filter-select {
+    max-width: 145px;
+  }
+}
+
+/* ==========================================
+   MOBILE
+========================================== */
+
+@media (max-width: 720px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .app-container {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  /* Sidebar berubah menjadi navigasi horizontal */
+  .sidebar {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 12px 14px;
+    position: relative;
+    overflow: visible;
+    flex-shrink: 0;
+  }
+
+  .sidebar-top {
+    width: 100%;
+  }
+
+  .brand {
+    margin-bottom: 12px;
+  }
+
+  .brand-icon {
+    font-size: 22px;
+    padding: 7px 9px;
+  }
+
+  .brand h2 {
+    font-size: 18px;
+  }
+
+  .brand span {
+    font-size: 11px;
+  }
+
+  .nav-menu {
+    display: flex;
+    flex-direction: row;
+    gap: 7px;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 5px;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-item {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+
+  .sidebar-footer {
+    display: none;
+  }
+
+  /* Konten utama */
+  .main-content {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 15px 12px 25px;
+    gap: 14px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .topbar h1 {
+    font-size: 20px;
+    line-height: 1.35;
+  }
+
+  .topbar p {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .topbar-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .pill-date,
+  .pill-user {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  /* KPI menjadi dua kolom */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 12px 10px;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .kpi-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+    border-radius: 8px;
+  }
+
+  .kpi-label {
+    font-size: 10px;
+    line-height: 1.4;
+  }
+
+  .kpi-card h3 {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Semua bagian dashboard satu kolom */
+  .mid-grid,
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+    width: 100%;
+  }
+
+  .card {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 13px;
+    border-radius: 10px;
+  }
+
+  .card-flex {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+
+  .card-header {
+    align-items: flex-start;
+    gap: 9px;
+  }
+
+  .card-header h3 {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .header-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .header-actions .tag-blue,
+  .header-actions .tag-indigo,
+  .header-actions .tag-slate {
+    font-size: 10px;
+  }
+
+  /* Peta */
+  #routeMap {
+    width: 100%;
+    height: 280px;
+    min-height: 250px;
+    flex: none;
+  }
+
+  .map-waypoints {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .waypoint-item {
+    padding: 9px 10px;
+  }
+
+  .waypoint-title {
+    font-size: 10px;
+  }
+
+  .waypoint-value {
+    font-size: 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .map-detail-bar {
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  /* Form prediksi */
+  .predict-form {
+    gap: 11px;
+  }
+
+  .form-row-2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .form-group {
+    width: 100%;
+  }
+
+  .predict-form label {
+    font-size: 12px;
+  }
+
+  .predict-form input,
+  .predict-form select {
+    width: 100%;
+    min-height: 42px;
+    font-size: 13px;
+  }
+
+  .city-info-strip {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .speed-control-box {
+    padding: 10px;
+  }
+
+  .speed-control-header {
+    flex-wrap: wrap;
+  }
+
+  .speed-control-header label {
+    font-size: 11px;
+  }
+
+  .btn-primary {
+    width: 100%;
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  /* Hasil prediksi */
+  .result-box {
+    padding: 12px;
+  }
+
+  .result-top h2 {
+    font-size: 22px;
+  }
+
+  .result-meta {
+    gap: 5px;
+  }
+
+  .meta-chip {
+    font-size: 10px;
+  }
+
+  .result-rec {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  /* Riwayat */
+  .card-header .header-actions {
+    align-items: stretch;
+  }
+
+  .filter-select {
+    flex: 1 1 130px;
+    max-width: 100%;
+    min-height: 38px;
+    font-size: 11px;
+  }
+
+  .btn-secondary {
+    min-height: 38px;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .table-wrapper {
+    max-height: 320px;
+    overflow-x: auto;
+    overflow-y: auto;
+  }
+
+  table {
+    min-width: 760px;
+    font-size: 11px;
+  }
+
+  th,
+  td {
+    padding: 9px 8px;
+    white-space: nowrap;
+  }
+
+  /* Grafik */
+  .chart-box {
+    height: 270px;
+    min-height: 250px;
+  }
+}
+
+/* ==========================================
+   MOBILE KECIL
+========================================== */
+
+@media (max-width: 400px) {
+  .main-content {
+    padding: 12px 9px 20px;
+  }
+
+  .topbar h1 {
+    font-size: 18px;
+  }
+
+  .kpi-grid {
+    gap: 8px;
+  }
+
+  .kpi-card {
+    padding: 10px 8px;
+    gap: 7px;
+  }
+
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .kpi-card h3 {
+    font-size: 14px;
+  }
+
+  .card {
+    padding: 11px;
+  }
+
+  #routeMap {
+    height: 250px;
+  }
+
+  .nav-item {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+}
+
+/* ==========================================
+   LAYAR DESKTOP BESAR
+========================================== */
+
+@media (min-width: 1440px) {
+  .main-content {
+    padding: 24px 30px;
+    gap: 20px;
+  }
+
+  .kpi-grid,
+  .mid-grid,
+  .bottom-grid {
+    gap: 20px;
+  }
+
+  .card {
+    padding: 20px;
+  }
+
+  #routeMap {
+    height: 390px;
+  }
+
+  .chart-box {
+    height: 330px;
+  }
+}
