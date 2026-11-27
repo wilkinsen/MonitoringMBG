@@ -426,7 +426,7 @@ def get_real_road_route():
         toll_preference = data.get("toll_preference", "allow")
         options = {"avoid_features": ["tollways"]} if toll_preference == "avoid" else {}
         ors = requests.post(
-            "https://api.openrouteservice.org/v2/directions/driving-car/geojson",
+            "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
             headers={"Authorization": api_key, "Content-Type": "application/json"},
             json={"coordinates": coordinates, "instructions": False, "options": options},
             timeout=30,
