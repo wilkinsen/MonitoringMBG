@@ -1,0 +1,15 @@
+[project]
+name = "monitoring-mbg"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "Flask",
+    "pandas",
+    "numpy",
+    "scikit-learn",
+    "joblib",
+    "supabase"
+]
+
+[tool.vercel]
+entrypoint = "app.py"
