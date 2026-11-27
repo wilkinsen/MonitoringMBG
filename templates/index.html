@@ -85,6 +85,7 @@
               <span id="map-city-tag" class="tag-indigo">Jakarta Selatan</span>
               <span id="map-route-type-tag" class="tag-slate">Darat</span>
               <span id="map-distance-tag" class="tag-blue">10 km</span>
+              <span id="map-toll-tag" class="tag-slate">Rute simulasi</span>
             </div>
           </div>
 
@@ -117,6 +118,34 @@
             <span class="tag-green">Model Aktif</span>
           </div>
           <form id="predictForm" class="predict-form">
+            <div class="form-group">
+              <label for="routeModeSelect">Metode Penentuan Rute</label>
+              <select id="routeModeSelect">
+                <option value="school">Pilih SPPG Asal dan Sekolah Tujuan</option>
+                <option value="manual">Saya tidak tahu sekolah tujuan (input jarak)</option>
+              </select>
+            </div>
+
+            <div class="form-row-2" id="schoolRouteFields">
+              <div class="form-group">
+                <label for="originSelect">SPPG / Titik Asal</label>
+                <select id="originSelect"></select>
+              </div>
+              <div class="form-group">
+                <label for="schoolSelect">Sekolah Tujuan</label>
+                <select id="schoolSelect"></select>
+              </div>
+            </div>
+
+            <div class="form-group" id="tollFields">
+              <label for="tollSelect">Preferensi Jalan</label>
+              <select id="tollSelect">
+                <option value="allow">Izinkan jalan tol (rute tercepat)</option>
+                <option value="avoid">Tanpa jalan tol</option>
+              </select>
+              <small>Rute tercepat dapat menggunakan tol jika tersedia dan dipilih oleh mesin routing.</small>
+            </div>
+
             <div class="form-row-2">
               <div class="form-group">
                 <label for="clusterSelect">Regional Cluster</label>
@@ -138,7 +167,7 @@
             </div>
 
             <div class="form-row-2">
-              <div class="form-group">
+              <div class="form-group" id="manualDistanceFields">
                 <label for="distanceInput">Jarak Pengiriman (km)</label>
                 <input type="number" id="distanceInput" step="0.1" min="0.5" max="100" value="10" required />
               </div>
