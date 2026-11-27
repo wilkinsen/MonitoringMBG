@@ -617,8 +617,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initMap(initialDist, initialCluster, initialCity, initialModa, null, null);
   initRegionalChart();
   setupNavigation();
-  setupPredictionForm();
   setupRouteChoiceControls();
+  setupPredictionForm();
   setupHistoryControls();
   setupLiveFormPreview();
   setupMapResizeObserver();
@@ -1041,6 +1041,28 @@ function drawRealRoadRoute(route, clusterName, cityName, moda, tollPreference) {
   if (clusterLabel) clusterLabel.textContent = `${cityName} • ${clusterName} • ${tollPreference === 'allow' ? 'Tol diizinkan' : 'Tanpa tol'}`;
 }
 
+function populateRouteLocationDropdowns() {
+  const clusterName = document.getElementById('clusterSelect').value;
+  const cityName = document.getElementById('citySelect').value;
+  const { data } = getCityEntry(clusterName, cityName);
+  const originSelect = document.getElementById('originSelect');
+  const schoolSelect = document.getElementById('schoolSelect');
+  if (!originSelect || !schoolSelect || !data || !data.land) return;
+
+  // Isi pilihan awal agar dropdown tidak kosong saat halaman pertama dibuka.
+  originSelect.innerHTML = '';
+  schoolSelect.innerHTML = '';
+  const originOption = document.createElement('option');
+  originOption.value = 'default-origin';
+  originOption.textContent = data.land.originName;
+  originSelect.appendChild(originOption);
+
+  const schoolOption = document.createElement('option');
+  schoolOption.value = 'default-school';
+  schoolOption.textContent = data.land.destName;
+  schoolSelect.appendChild(schoolOption);
+}
+
 function setupRouteChoiceControls() {
   const mode = document.getElementById('routeModeSelect');
   const schoolFields = document.getElementById('schoolRouteFields');
@@ -1058,11 +1080,11 @@ function setupRouteChoiceControls() {
   mode.addEventListener('change', sync);
   transport.addEventListener('change', sync);
   document.getElementById('clusterSelect').addEventListener('change', () => {
-    const city = document.getElementById('citySelect').value;
-    const entry = getCityEntry(document.getElementById('clusterSelect').value, city);
-    document.getElementById('originSelect').innerHTML = `<option value="sample">${entry.data.land.originName}</option>`;
-    document.getElementById('schoolSelect').innerHTML = `<option value="sample">${entry.data.land.destName}</option>`;
+    populateCityDropdown(document.getElementById('clusterSelect').value);
+    populateRouteLocationDropdowns();
   });
+  document.getElementById('citySelect').addEventListener('change', populateRouteLocationDropdowns);
+  populateRouteLocationDropdowns();
   sync();
 }
 
