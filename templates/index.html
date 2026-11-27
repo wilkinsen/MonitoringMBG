@@ -3,11 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monitoring Distribusi MBG — Prediksi Waktu Transit AI</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <title>Monitoring Distribusi MBG — Prediksi Waktu Transit Berbasis Dataset</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
   <div class="app-container">
@@ -22,7 +20,7 @@
         </div>
         <nav class="nav-menu">
           <a href="#section-overview" class="nav-item active" data-section="section-overview">🏠 Overview</a>
-          <a href="#section-map" class="nav-item" data-section="section-map">📍 Peta Distribusi</a>
+          <a href="#section-map" class="nav-item" data-section="section-map">📍 Cakupan Dataset</a>
           <a href="#section-predict" class="nav-item" data-section="section-predict">⏱️ Prediksi Transit</a>
           <a href="#section-history" class="nav-item" data-section="section-history">📋 Riwayat Pengiriman</a>
           <a href="#section-regional" class="nav-item" data-section="section-regional">📊 Analisis Regional</a>
@@ -30,7 +28,7 @@
       </div>
       <div class="sidebar-footer">
         <p><strong>Kelompok Teletubbies</strong></p>
-        <small>Gradient Boosting (MAE 2.39 mnt)</small>
+        <small>Estimasi empiris berdasarkan dataset</small>
       </div>
     </aside>
 
@@ -38,7 +36,7 @@
       <header class="topbar">
         <div>
           <h1>Monitoring Distribusi MBG</h1>
-          <p>Pantau rute pengiriman dan prediksi waktu transit berbasis AI (13.000 Data Nasional)</p>
+          <p>Pantau distribusi dan estimasi waktu transit berdasarkan 13.000 baris dataset nasional</p>
         </div>
         <div class="topbar-badges">
           <span class="pill-date">📅 Dataset Nasional 2026</span>
@@ -50,29 +48,29 @@
         <div class="kpi-card">
           <div class="kpi-icon blue">🚚</div>
           <div>
-            <span class="kpi-label">Total Pengiriman</span>
-            <h3>13.000</h3>
+            <span class="kpi-label">Jumlah Data Dataset</span>
+            <h3 id="kpiTotal">Memuat...</h3>
           </div>
         </div>
         <div class="kpi-card">
           <div class="kpi-icon indigo">🕒</div>
           <div>
             <span class="kpi-label">Rata-rata Waktu Transit</span>
-            <h3>24,7 menit</h3>
+            <h3 id="kpiTransit">Memuat...</h3>
           </div>
         </div>
         <div class="kpi-card">
           <div class="kpi-icon green">📍</div>
           <div>
             <span class="kpi-label">Rata-rata Jarak</span>
-            <h3>6,9 km</h3>
+            <h3 id="kpiDistance">Memuat...</h3>
           </div>
         </div>
         <div class="kpi-card">
           <div class="kpi-icon amber">⚠️</div>
           <div>
-            <span class="kpi-label">Risiko Keterlambatan (&gt;50 mnt)</span>
-            <h3>13,2%</h3>
+            <span class="kpi-label">Proporsi Transit &gt;50 Menit</span>
+            <h3 id="kpiRisk">Memuat...</h3>
           </div>
         </div>
       </section>
@@ -80,128 +78,62 @@
       <section class="mid-grid">
         <div id="section-map" class="card card-flex">
           <div class="card-header">
-            <h3>Peta Rute Distribusi &amp; Jarak Tempuh</h3>
+            <h3>Informasi Cakupan Dataset</h3>
             <div class="header-actions">
-              <span id="map-city-tag" class="tag-indigo">Jakarta Selatan</span>
-              <span id="map-route-type-tag" class="tag-slate">Darat</span>
-              <span id="map-distance-tag" class="tag-blue">10 km</span>
-              <span id="map-toll-tag" class="tag-slate">Rute simulasi</span>
+              <span class="tag-indigo">Dataset nasional</span>
+              <span class="tag-blue" id="datasetCoverageCount">13.000 baris</span>
             </div>
           </div>
-
-          <div id="routeMap"></div>
-
-          <div class="map-waypoints">
-            <div class="waypoint-item">
-              <span class="waypoint-title">🟢 Titik Asal</span>
-              <span id="wpOriginLabel" class="waypoint-value">Dapur SPPG Pasar Minggu (Jaksel)</span>
-            </div>
-            <div class="waypoint-item">
-              <span class="waypoint-title">🟡 Checkpoint</span>
-              <span id="wpMidLabel" class="waypoint-value">Pos Pantau Lenteng Agung</span>
-            </div>
-            <div class="waypoint-item">
-              <span class="waypoint-title">🔵 Tujuan Sekolah</span>
-              <span id="wpDestLabel" class="waypoint-value">Sekolah Penerima Jagakarsa / Depok</span>
-            </div>
+          <div class="dataset-map-notice">
+            <div class="dataset-map-icon">🗺️</div>
+            <h3>Peta titik rute belum tersedia</h3>
+            <p>Dataset yang digunakan hanya memiliki provinsi, regional cluster, jarak pengiriman, moda transportasi, dan waktu transit. Dataset tidak memiliki nama SPPG, nama sekolah, alamat, latitude, atau longitude.</p>
+            <p>Karena itu, sistem tidak menampilkan marker atau jalur geografis buatan. Peta rute baru dapat diaktifkan setelah tersedia data koordinat asal dan tujuan yang terverifikasi.</p>
           </div>
-
-          <div id="mapDetailBar" class="map-detail-bar">
-            <span><strong>Lokasi:</strong> <span id="mapClusterLabel">Jakarta Selatan • Jawa Metropolitan (Mobil Van Tertutup)</span></span>
-            <span><strong>Kecepatan:</strong> <span id="mapSpeedLabel">21.7 km/jam</span></span>
+          <div class="map-detail-bar">
+            <span><strong>Sumber:</strong> Dataset MBG 13.000 baris</span>
+            <span><strong>Koordinat:</strong> Tidak tersedia di dataset</span>
           </div>
         </div>
 
         <div id="section-predict" class="card card-flex">
           <div class="card-header">
-            <h3>Prediksi Waktu Transit AI</h3>
-            <span class="tag-green">Model Aktif</span>
+            <h3>Prediksi Waktu Transit Berbasis Dataset</h3>
+            <span class="tag-green">Dataset Aktif</span>
           </div>
           <form id="predictForm" class="predict-form">
-            <div class="form-group">
-              <label for="routeModeSelect">Metode Penentuan Rute</label>
-              <select id="routeModeSelect">
-                <option value="school">Pilih SPPG Asal dan Sekolah Tujuan</option>
-                <option value="manual">Saya tidak tahu sekolah tujuan (input jarak)</option>
-              </select>
-            </div>
-
-            <div class="form-row-2" id="schoolRouteFields">
-              <div class="form-group">
-                <label for="originSelect">SPPG / Titik Asal</label>
-                <select id="originSelect"></select>
-              </div>
-              <div class="form-group">
-                <label for="schoolSelect">Sekolah Tujuan</label>
-                <select id="schoolSelect"></select>
-              </div>
-            </div>
-
-            <div class="form-group" id="tollFields">
-              <label for="tollSelect">Preferensi Jalan</label>
-              <select id="tollSelect">
-                <option value="allow">Izinkan jalan tol (rute tercepat)</option>
-                <option value="avoid">Tanpa jalan tol</option>
-              </select>
-              <small>Rute tercepat dapat menggunakan tol jika tersedia dan dipilih oleh mesin routing.</small>
-            </div>
-
             <div class="form-row-2">
               <div class="form-group">
                 <label for="clusterSelect">Regional Cluster</label>
                 <select id="clusterSelect" required>
-                  <option value="Jawa Metropolitan">Jawa Metropolitan</option>
-                  <option value="Luar Jawa Urban">Luar Jawa Urban</option>
-                  <option value="Daerah Pedesaan & Kepulauan">Daerah Pedesaan &amp; Kepulauan</option>
-                  <option value="Wilayah 3T Perbatasan & Pedalaman">Wilayah 3T Perbatasan &amp; Pedalaman</option>
+                  <option value="">Memuat cluster dataset...</option>
                 </select>
               </div>
               <div class="form-group">
-                <label for="citySelect">Kota / Kabupaten</label>
-                <select id="citySelect" required></select>
+                <label for="citySelect">Provinsi</label>
+                <select id="citySelect" required><option value="">Pilih provinsi</option></select>
               </div>
             </div>
 
             <div class="city-info-strip" id="cityInfoStrip">
-              <span>📍 <strong>Karakteristik Medan:</strong> <span id="cityNoteLabel">Arus komuter metropolitan padat</span></span>
+              <span>📊 <strong>Cakupan data:</strong> <span id="cityNoteLabel">Pilih cluster dan provinsi untuk melihat jumlah data historis.</span></span>
             </div>
 
             <div class="form-row-2">
-              <div class="form-group" id="manualDistanceFields">
+              <div class="form-group">
                 <label for="distanceInput">Jarak Pengiriman (km)</label>
-                <input type="number" id="distanceInput" step="0.1" min="0.5" max="100" value="10" required />
+                <input type="number" id="distanceInput" step="0.1" min="0.1" max="500" placeholder="Masukkan jarak (km)" required />
               </div>
               <div class="form-group">
                 <label for="transportSelect">Moda Transportasi</label>
                 <select id="transportSelect" required>
-                  <option value="Mobil Van Tertutup">Mobil Van Tertutup</option>
-                  <option value="Mobil Pickup Termal">Mobil Pickup Termal</option>
-                  <option value="Motor Listrik / Roda Tiga Box">Motor Listrik / Roda Tiga Box</option>
-                  <option value="Perahu Ketinting Sungai / Laut">Perahu Ketinting Sungai / Laut</option>
-                  <option value="Jalan Kaki / Gerobak">Jalan Kaki / Gerobak</option>
+                  <option value="">Memuat moda dataset...</option>
                 </select>
               </div>
             </div>
 
-            <div id="vehicleSpeedGroup" class="speed-control-box">
-              <div class="speed-control-header">
-                <label for="speedPresetSelect">Kecepatan Mobil / Motor (km/jam)</label>
-                <span class="tag-blue">Opsional / Fleksibel</span>
-              </div>
-              <div class="form-row-2">
-                <select id="speedPresetSelect" aria-label="Preset Kecepatan Kendaraan">
-                  <option value="AUTO">Otomatis (Kalibrasi AI)</option>
-                  <option value="20">20 km/jam (Macet / Padat)</option>
-                  <option value="30">30 km/jam (Normal Kota)</option>
-                  <option value="45">45 km/jam (Arteri Lancar)</option>
-                  <option value="60">60 km/jam (Jalan Tol / Lintas)</option>
-                  <option value="CUSTOM">Input Angka Manual...</option>
-                </select>
-                <div class="speed-input-wrap">
-                  <input type="number" id="customSpeedInput" min="5" max="150" step="1" placeholder="Otomatis AI" />
-                  <span class="speed-unit">km/jam</span>
-                </div>
-              </div>
+            <div class="city-info-strip">
+              <span>ℹ️ Kecepatan dan estimasi waktu dihitung dari median empiris data historis yang cocok dengan pilihan provinsi, cluster, dan moda transportasi.</span>
             </div>
 
             <button type="submit" class="btn-primary">Prediksi Waktu Transit</button>
@@ -230,8 +162,8 @@
           <div class="card-header">
             <h3>Riwayat Simulasi Pengiriman</h3>
             <div class="header-actions">
-              <select id="filterCitySelect" class="filter-select" aria-label="Filter Lokasi Riwayat">
-                <option value="ALL">Semua Lokasi</option>
+              <select id="filterCitySelect" class="filter-select" aria-label="Filter Provinsi Riwayat">
+                <option value="ALL">Semua Provinsi</option>
               </select>
               <select id="filterRiskSelect" class="filter-select" aria-label="Filter Status Riwayat">
                 <option value="ALL">Semua Status</option>
@@ -247,7 +179,7 @@
               <thead>
                 <tr>
                   <th>ID Rute</th>
-                  <th>Lokasi</th>
+                  <th>Provinsi</th>
                   <th>Klaster Wilayah</th>
                   <th>Moda</th>
                   <th>Jalur</th>

@@ -1,19 +1,58 @@
 from datetime import datetime
-import glob
+from pathlib import Path
 import os
-import pickle
-import requests
-from typing import Optional
 
-import joblib
 import pandas as pd
+import numpy as np
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
+BASE_DIR = Path(__file__).resolve().parent
+DATASET_PATH = Path(os.environ.get(
+    "MBG_DATASET_PATH",
+    BASE_DIR / "data" / "indonesia_mbg_nationwide_2026.csv"
+))
 DATABASE_URL = os.environ.get("DATABASE_URL")
+
+REQUIRED_COLUMNS = [
+    "distribution_id", "province", "regional_cluster", "beneficiary_category",
+    "kitchen_daily_capacity_portions", "raw_ingredient_cost_per_portion_idr",
+    "protein_type", "delivery_distance_km", "delivery_transport_mode",
+    "transit_time_minutes",
+]
+
+
+def load_dataset():
+    if not DATASET_PATH.exists():
+        raise FileNotFoundError(
+            f"Dataset tidak ditemukan: {DATASET_PATH}. "
+            "Pastikan folder data ikut di-push ke GitHub."
+        )
+    frame = pd.read_csv(DATASET_PATH)
+    missing = [column for column in REQUIRED_COLUMNS if column not in frame.columns]
+    if missing:
+        raise ValueError(f"Kolom dataset tidak lengkap: {', '.join(missing)}")
+    for col in ["delivery_distance_km", "transit_time_minutes",
+                "kitchen_daily_capacity_portions", "raw_ingredient_cost_per_portion_idr"]:
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    frame = frame.dropna(subset=[
+        "province", "regional_cluster", "delivery_transport_mode",
+        "delivery_distance_km", "transit_time_minutes"
+    ])
+    frame = frame[
+        (frame["delivery_distance_km"] > 0) &
+        (frame["transit_time_minutes"] > 0)
+    ].copy()
+    for col in ["province", "regional_cluster", "delivery_transport_mode",
+                "beneficiary_category", "protein_type"]:
+        frame[col] = frame[col].astype(str).str.strip()
+    return frame
+
+
+DATASET = load_dataset()
 
 
 def get_db_conn():
@@ -23,10 +62,9 @@ def get_db_conn():
 
 
 def init_db():
-    """Create/upgrade the persistent history table in Supabase."""
     conn = get_db_conn()
     if not conn:
-        print("[DB init warning] DATABASE_URL belum dikonfigurasi.")
+        app.logger.warning("DATABASE_URL belum dikonfigurasi; riwayat tidak persisten.")
         return
     try:
         with conn.cursor() as cur:
@@ -41,13 +79,19 @@ def init_db():
                     status_riwayat TEXT,
                     recommendation TEXT,
                     city_name TEXT,
+                    province TEXT,
                     route_type TEXT,
                     speed_kmh NUMERIC(10,2),
+                    matched_records INTEGER,
+                    prediction_method TEXT,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
             """)
             cur.execute("""
                 ALTER TABLE prediction_history
+                    ADD COLUMN IF NOT EXISTS province TEXT,
+                    ADD COLUMN IF NOT EXISTS matched_records INTEGER,
+                    ADD COLUMN IF NOT EXISTS prediction_method TEXT,
                     ADD COLUMN IF NOT EXISTS risk_level TEXT,
                     ADD COLUMN IF NOT EXISTS status_riwayat TEXT,
                     ADD COLUMN IF NOT EXISTS recommendation TEXT,
@@ -56,74 +100,37 @@ def init_db():
                     ADD COLUMN IF NOT EXISTS speed_kmh NUMERIC(10,2),
                     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
             """)
-            cur.execute("""
-                DO $$
-                BEGIN
-                    IF EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_schema = 'public'
-                          AND table_name = 'prediction_history'
-                          AND column_name = 'id'
-                          AND is_identity = 'NO'
-                          AND column_default IS NULL
-                    ) THEN
-                        CREATE SEQUENCE IF NOT EXISTS public.prediction_history_id_seq;
-                        PERFORM setval(
-                            'public.prediction_history_id_seq',
-                            COALESCE((SELECT MAX(id) FROM public.prediction_history), 0) + 1,
-                            false
-                        );
-                        ALTER TABLE public.prediction_history
-                            ALTER COLUMN id SET DEFAULT nextval('public.prediction_history_id_seq');
-                    END IF;
-                END $$;
-            """)
         conn.commit()
-        print("[DB] prediction_history siap digunakan.")
-    except Exception as e:
+        app.logger.info("Tabel prediction_history siap.")
+    except Exception:
         conn.rollback()
-        print(f"[DB init error] {e}")
+        app.logger.exception("Gagal menyiapkan tabel riwayat.")
     finally:
         conn.close()
 
 
-init_db()
-
-
-def save_simulation_to_db(
-    city_name: str,
-    regional_cluster: str,
-    transport_mode: str,
-    route_type: str,
-    distance_km: float,
-    speed_kmh: float,
-    transit_time_minutes: float,
-    risk_level: str,
-    status_riwayat: str,
-    recommendation: str,
-):
-    """Persist one prediction and return its database ID."""
+def save_history(record):
     conn = get_db_conn()
     if not conn:
-        raise RuntimeError("DATABASE_URL belum tersedia pada environment Vercel.")
+        raise RuntimeError("DATABASE_URL belum tersedia pada Environment Variables Vercel.")
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
+            cur.execute("""
                 INSERT INTO prediction_history (
-                    delivery_distance_km, delivery_transport_mode,
-                    regional_cluster, transit_time_minutes, risk_level,
-                    status_riwayat, recommendation, city_name, route_type, speed_kmh
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    delivery_distance_km, delivery_transport_mode, regional_cluster,
+                    transit_time_minutes, risk_level, status_riwayat,
+                    recommendation, city_name, province, route_type, speed_kmh,
+                    matched_records, prediction_method
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
-                """,
-                (
-                    float(distance_km), transport_mode, regional_cluster,
-                    float(transit_time_minutes), risk_level, status_riwayat,
-                    recommendation, city_name, route_type, float(speed_kmh),
-                ),
-            )
+            """, (
+                record["distance_km"], record["transport_mode"],
+                record["regional_cluster"], record["transit_time_minutes"],
+                record["risk_level"], record["status_riwayat"],
+                record["recommendation"], record["province"], record["province"],
+                record["route_type"], record["speed_kmh"],
+                record["matched_records"], record["prediction_method"]
+            ))
             saved_id = cur.fetchone()[0]
         conn.commit()
         return saved_id
@@ -134,230 +141,144 @@ def save_simulation_to_db(
         conn.close()
 
 
-def load_ml_model():
-    candidates = [
-        "model_transit_mbg.pkl",
-        "best_model.pkl",
-        "mbg_model.pkl",
-        "model.pkl",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            try:
-                return joblib.load(path), path
-            except Exception:
-                try:
-                    with open(path, "rb") as f:
-                        return pickle.load(f), path
-                except Exception:
-                    continue
-
-    pkl_files = sorted(glob.glob("*.pkl"))
-    for path in pkl_files:
-        try:
-            return joblib.load(path), path
-        except Exception:
-            try:
-                with open(path, "rb") as f:
-                    return pickle.load(f), path
-            except Exception:
-                continue
-    return None, None
-
-
-ml_model, loaded_model_name = load_ml_model()
-
-MODE_PROFILES = {
-    "Mobil Van Tertutup": {
-        "base_speed_kmh": 32.0,
-        "dataset_avg_speed_kmh": 16.9,
-        "overhead_minutes": 4.5,
-        "route_type": "Darat",
-        "allow_custom_speed": True,
-    },
-    "Mobil Pickup Termal": {
-        "base_speed_kmh": 28.5,
-        "dataset_avg_speed_kmh": 17.9,
-        "overhead_minutes": 5.0,
-        "route_type": "Darat",
-        "allow_custom_speed": True,
-    },
-    "Motor Listrik / Roda Tiga Box": {
-        "base_speed_kmh": 24.5,
-        "dataset_avg_speed_kmh": 17.2,
-        "overhead_minutes": 2.5,
-        "route_type": "Darat",
-        "allow_custom_speed": True,
-    },
-    "Perahu Ketinting Sungai / Laut": {
-        "base_speed_kmh": 13.5,
-        "dataset_avg_speed_kmh": 12.0,
-        "overhead_minutes": 8.0,
-        "route_type": "Perairan / Laut",
-        "allow_custom_speed": False,
-    },
-    "Jalan Kaki / Gerobak": {
-        "base_speed_kmh": 5.2,
-        "dataset_avg_speed_kmh": 5.0,
-        "overhead_minutes": 3.0,
-        "route_type": "Darat",
-        "allow_custom_speed": False,
-    },
-}
-
-CLUSTER_SPEED_MULTIPLIER = {
-    "Jawa Metropolitan": 0.85,
-    "Luar Jawa Urban": 0.95,
-    "Daerah Pedesaan & Kepulauan": 0.78,
-    "Wilayah 3T Perbatasan & Pedalaman": 0.62,
-}
-
-CITY_PROFILES = {
-    "Jakarta Selatan": {"multiplier": 0.96, "note": "Arus komuter metropolitan padat"},
-    "Kota Bandung": {"multiplier": 0.98, "note": "Kontur perbukitan & lalu lintas perkotaan"},
-    "Kota Surabaya": {"multiplier": 1.04, "note": "Akses arteri datar & koridor distribusi lancar"},
-    "Kota Bekasi": {"multiplier": 0.94, "note": "Kepadatan jalur industri & pemukiman"},
-    "Kota Medan": {"multiplier": 0.98, "note": "Koridor utama Medan – Sunggal"},
-    "Kota Makassar": {"multiplier": 1.02, "note": "Akses urban pesisir & jalur utama kota"},
-    "Kota Palembang": {"multiplier": 1.00, "note": "Jalur lintas jembatan & koridor sungai"},
-    "Kota Balikpapan": {"multiplier": 0.97, "note": "Kontur jalan berbukit kawasan pesisir"},
-    "Kab. Lombok Tengah": {"multiplier": 1.01, "note": "Jalan kabupaten penghubung kecamatan"},
-    "Kab. Banyuwangi": {"multiplier": 1.03, "note": "Koridor agraris & pesisir timur Jawa"},
-    "Kab. Sumenep (Madura)": {"multiplier": 0.95, "note": "Akses kepulauan & jalan pesisir Madura"},
-    "Kab. Kupang": {"multiplier": 0.94, "note": "Topografi perbukitan & jalur lintas Timor"},
-    "Jayapura – Keerom (Papua)": {"multiplier": 0.98, "note": "Koridor darat perbatasan Abepura – Keerom"},
-    "Kab. Merauke (Papua Selatan)": {"multiplier": 0.96, "note": "Jalur dataran rendah & sungai pedalaman"},
-    "Kab. Natuna (Kep. Riau)": {"multiplier": 0.93, "note": "Pulau terluar & akses dermaga antar-pulau"},
-    "Kab. Rote Ndao (NTT)": {"multiplier": 0.92, "note": "Wilayah kepulauan selatan & medan berbatu"},
-}
-
-
-def compute_calibrated_prediction(
-    distance_km: float,
-    transport_mode: str,
-    regional_cluster: str,
-    city_name: str = "Jakarta Selatan",
-    custom_speed_kmh: Optional[float] = None,
-) -> dict:
-    profile = MODE_PROFILES.get(
-        transport_mode,
-        {
-            "base_speed_kmh": 25.0,
-            "dataset_avg_speed_kmh": 17.0,
-            "overhead_minutes": 4.0,
-            "route_type": "Darat",
-            "allow_custom_speed": False,
-        },
-    )
-
-    cluster_mult = CLUSTER_SPEED_MULTIPLIER.get(regional_cluster, 0.85)
-    city_info = CITY_PROFILES.get(
-        city_name, {"multiplier": 1.0, "note": "Kondisi rute standar wilayah"}
-    )
-    city_mult = city_info["multiplier"]
-
-    use_custom_speed = (
-        profile.get("allow_custom_speed", False)
-        and custom_speed_kmh is not None
-        and custom_speed_kmh > 0
-    )
-
-    if use_custom_speed:
-        effective_speed_kmh = round(float(custom_speed_kmh), 1)
-        final_minutes = round(max((distance_km / effective_speed_kmh) * 60.0, 1.0), 1)
-        speed_mode_label = f"Manual ({effective_speed_kmh} km/jam)"
-    else:
-        agility_bonus = 1.0
-        if transport_mode == "Motor Listrik / Roda Tiga Box" and regional_cluster in (
-            "Jawa Metropolitan",
-            "Luar Jawa Urban",
-        ):
-            agility_bonus = 1.08
-        elif transport_mode == "Mobil Pickup Termal" and regional_cluster in (
-            "Daerah Pedesaan & Kepulauan",
-            "Wilayah 3T Perbatasan & Pedalaman",
-        ):
-            agility_bonus = 1.06
-
-        effective_base_speed = (
-            profile["base_speed_kmh"] * cluster_mult * city_mult * agility_bonus
-        )
-        domain_minutes = (
-            profile["overhead_minutes"] + (distance_km / effective_base_speed) * 60.0
-        )
-
-        ml_raw_minutes = None
-        if ml_model is not None:
-            try:
-                input_df = pd.DataFrame([{
-                    "delivery_distance_km": float(distance_km),
-                    "delivery_transport_mode": transport_mode,
-                    "regional_cluster": regional_cluster,
-                }])
-                ml_raw_minutes = float(ml_model.predict(input_df)[0])
-            except Exception:
-                ml_raw_minutes = None
-
-        if (
-            ml_raw_minutes is not None
-            and transport_mode != "Jalan Kaki / Gerobak"
-            and distance_km <= 15.0
-        ):
-            ml_adjusted = ml_raw_minutes / city_mult
-            final_minutes = (0.30 * ml_adjusted) + (0.70 * domain_minutes)
-        else:
-            final_minutes = domain_minutes
-
-        final_minutes = round(max(final_minutes, 2.0), 1)
-        effective_speed_kmh = round(distance_km / (final_minutes / 60.0), 1)
-        speed_mode_label = "Kalibrasi AI"
-
-    if final_minutes <= 30.0:
-        risk_level = "Rendah"
-        badge_class = "badge-low"
-        status_riwayat = "Tepat Waktu"
-        recommendation = (
-            f"Pengiriman di {city_name} berada dalam batas aman (<30 menit). "
-            "Kualitas & suhu makanan terjaga optimal."
-        )
-    elif final_minutes <= 50.0:
-        risk_level = "Sedang"
-        badge_class = "badge-medium"
-        status_riwayat = "Perlu Monitoring"
-        recommendation = (
-            f"Durasi transit menengah (30–50 menit) di {city_name}. "
-            "Pastikan wadah terisolasi tertutup rapat dan pantau titik simpul."
-        )
-    else:
-        risk_level = "Tinggi"
-        badge_class = "badge-high"
-        status_riwayat = "Berpotensi Terlambat"
-        recommendation = (
-            f"Durasi transit tinggi (>50 menit) untuk rute {city_name}. "
-            "Majukan jadwal keberangkatan dapur 30 menit lebih awal & wajib thermal box aktif."
-        )
-
+def dataset_summary():
+    by_cluster = DATASET.groupby("regional_cluster").agg(
+        records=("distribution_id", "count"),
+        avg_transit=("transit_time_minutes", "mean"),
+        avg_distance=("delivery_distance_km", "mean")
+    ).reset_index()
+    risk_pct = float((DATASET["transit_time_minutes"] > 50).mean() * 100)
     return {
-        "city_name": city_name,
-        "city_note": city_info["note"],
-        "transit_time_minutes": final_minutes,
-        "route_type": profile["route_type"],
-        "speed_kmh": effective_speed_kmh,
-        "speed_mode": speed_mode_label,
-        "is_custom_speed": use_custom_speed,
-        "dataset_avg_speed_kmh": profile["dataset_avg_speed_kmh"],
-        "risk_level": risk_level,
-        "badge_class": badge_class,
-        "status_riwayat": status_riwayat,
+        "total_records": int(len(DATASET)),
+        "province_count": int(DATASET["province"].nunique()),
+        "cluster_count": int(DATASET["regional_cluster"].nunique()),
+        "transport_count": int(DATASET["delivery_transport_mode"].nunique()),
+        "avg_transit_minutes": round(float(DATASET["transit_time_minutes"].mean()), 1),
+        "avg_distance_km": round(float(DATASET["delivery_distance_km"].mean()), 2),
+        "risk_over_50_pct": round(risk_pct, 1),
+        "by_cluster": [{
+            "regional_cluster": row["regional_cluster"],
+            "records": int(row["records"]),
+            "avg_transit_minutes": round(float(row["avg_transit"]), 1),
+            "avg_distance_km": round(float(row["avg_distance"]), 2)
+        } for _, row in by_cluster.iterrows()]
+    }
+
+
+def predict_from_dataset(distance_km, province, cluster, transport_mode, custom_speed=None):
+    selected = DATASET[
+        (DATASET["province"] == province) &
+        (DATASET["regional_cluster"] == cluster) &
+        (DATASET["delivery_transport_mode"] == transport_mode)
+    ]
+    match_level = "Provinsi + cluster + moda"
+    if len(selected) < 5:
+        selected = DATASET[
+            (DATASET["regional_cluster"] == cluster) &
+            (DATASET["delivery_transport_mode"] == transport_mode)
+        ]
+        match_level = "Cluster + moda (fallback; sampel provinsi kurang dari 5)"
+    if len(selected) < 5:
+        selected = DATASET[DATASET["delivery_transport_mode"] == transport_mode]
+        match_level = "Nasional + moda (fallback; sampel cluster kurang dari 5)"
+    if selected.empty:
+        raise ValueError("Tidak ada data historis untuk kombinasi moda transportasi ini.")
+
+    # Estimasi berbasis rasio waktu/jarak yang benar-benar tercatat pada dataset.
+    ratios = (selected["transit_time_minutes"] / selected["delivery_distance_km"])
+    ratios = ratios.replace([np.inf, -np.inf], np.nan).dropna()
+    if ratios.empty:
+        raise ValueError("Data historis tidak cukup untuk menghitung rasio waktu/jarak.")
+
+    if custom_speed is not None:
+        speed = float(custom_speed)
+        if speed < 1 or speed > 150:
+            raise ValueError("Kecepatan manual harus antara 1 dan 150 km/jam.")
+        minutes = (distance_km / speed) * 60
+        method = "Kecepatan manual pengguna; bukan estimasi murni dataset"
+    else:
+        median_minutes_per_km = float(ratios.median())
+        minutes = distance_km * median_minutes_per_km
+        speed = 60 / median_minutes_per_km if median_minutes_per_km > 0 else 0
+        method = "Median empiris waktu/jarak dari dataset"
+
+    minutes = round(max(minutes, 1.0), 1)
+    speed = round(float(speed), 1)
+    if minutes <= 30:
+        risk, status, badge = "Rendah", "Tepat Waktu", "badge-low"
+        recommendation = "Estimasi berada pada rentang hingga 30 menit berdasarkan ambang monitoring dashboard."
+    elif minutes <= 50:
+        risk, status, badge = "Sedang", "Perlu Monitoring", "badge-medium"
+        recommendation = "Estimasi berada pada rentang 30–50 menit. Pantau proses distribusi."
+    else:
+        risk, status, badge = "Tinggi", "Berpotensi Terlambat", "badge-high"
+        recommendation = "Estimasi melebihi 50 menit. Evaluasi jadwal dan proses distribusi."
+
+    route_type = "Perairan / Laut" if "Perahu" in transport_mode else "Darat"
+    return {
+        "province": province,
+        "city_name": province,
+        "regional_cluster": cluster,
+        "transit_time_minutes": minutes,
+        "route_type": route_type,
+        "speed_kmh": speed,
+        "risk_level": risk,
+        "badge_class": badge,
+        "status_riwayat": status,
         "recommendation": recommendation,
-        "model_source": loaded_model_name or "Calibrated Hybrid Engine",
-        "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "matched_records": int(len(selected)),
+        "match_level": match_level,
+        "prediction_method": method,
+        "dataset_avg_transit_minutes": round(float(selected["transit_time_minutes"].mean()), 1),
+        "dataset_median_distance_km": round(float(selected["delivery_distance_km"].median()), 2),
+        "dataset_median_transit_minutes": round(float(selected["transit_time_minutes"].median()), 1),
+        "is_custom_speed": custom_speed is not None,
+        "saved_at": datetime.now().isoformat(timespec="seconds")
     }
 
 
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/dataset/options")
+def dataset_options():
+    clusters = sorted(DATASET["regional_cluster"].unique().tolist())
+    provinces_by_cluster = {}
+    for cluster in clusters:
+        provinces_by_cluster[cluster] = sorted(
+            DATASET.loc[DATASET["regional_cluster"] == cluster, "province"].unique().tolist()
+        )
+    return jsonify({
+        "status": "success",
+        "clusters": clusters,
+        "provinces_by_cluster": provinces_by_cluster,
+        "transport_modes": sorted(DATASET["delivery_transport_mode"].unique().tolist())
+    })
+
+
+@app.route("/api/dataset/summary")
+def get_dataset_summary():
+    return jsonify({"status": "success", "summary": dataset_summary()})
+
+
+@app.route("/api/dataset/profile")
+def dataset_profile():
+    cluster = request.args.get("cluster", "")
+    province = request.args.get("province", "")
+    mode = request.args.get("mode", "")
+    subset = DATASET[
+        (DATASET["regional_cluster"] == cluster) &
+        (DATASET["province"] == province) &
+        (DATASET["delivery_transport_mode"] == mode)
+    ]
+    return jsonify({
+        "status": "success",
+        "records": int(len(subset)),
+        "median_distance_km": round(float(subset["delivery_distance_km"].median()), 1) if not subset.empty else None,
+        "median_transit_minutes": round(float(subset["transit_time_minutes"].median()), 1) if not subset.empty else None
+    })
 
 
 @app.route("/api/history", methods=["GET"])
@@ -368,24 +289,23 @@ def get_history():
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
-                SELECT id, city_name, regional_cluster,
+                SELECT id, province, regional_cluster,
                        delivery_transport_mode AS transport_mode,
-                       route_type,
-                       delivery_distance_km AS distance_km,
+                       route_type, delivery_distance_km AS distance_km,
                        speed_kmh, transit_time_minutes, risk_level,
-                       status_riwayat, recommendation, created_at
+                       status_riwayat, recommendation, matched_records,
+                       prediction_method, created_at
                 FROM prediction_history
-                ORDER BY id DESC
-                LIMIT 100
+                ORDER BY id DESC LIMIT 100
             """)
             rows = cur.fetchall()
             for row in rows:
-                if row.get("created_at") is not None:
+                if row.get("created_at"):
                     row["created_at"] = row["created_at"].isoformat()
             return jsonify({"status": "success", "history": rows})
-    except Exception as e:
+    except Exception as exc:
         app.logger.exception("Gagal mengambil riwayat prediksi")
-        return jsonify({"status": "error", "message": str(e), "history": []}), 500
+        return jsonify({"status": "error", "message": str(exc), "history": []}), 500
     finally:
         conn.close()
 
@@ -398,130 +318,63 @@ def clear_history():
     try:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM prediction_history")
-            deleted_count = cur.rowcount
+            deleted = cur.rowcount
         conn.commit()
-        return jsonify({"status": "success", "deleted": deleted_count})
-    except Exception as e:
+        return jsonify({"status": "success", "deleted": deleted})
+    except Exception as exc:
         conn.rollback()
-        app.logger.exception("Gagal menghapus riwayat prediksi")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        app.logger.exception("Gagal menghapus riwayat")
+        return jsonify({"status": "error", "message": str(exc)}), 500
     finally:
         conn.close()
-
-
-@app.route("/api/route", methods=["POST"])
-def get_real_road_route():
-    """Hitung geometri rute jalan nyata dengan OpenRouteService."""
-    api_key = os.environ.get("ORS_API_KEY")
-    if not api_key:
-        return jsonify({"status": "error", "message": "ORS_API_KEY belum diatur di Environment Variables Vercel."}), 503
-    try:
-        data = request.get_json(force=True, silent=True) or {}
-        origin = data.get("origin") or {}
-        destination = data.get("destination") or {}
-        coordinates = [
-            [float(origin["lon"]), float(origin["lat"])],
-            [float(destination["lon"]), float(destination["lat"])],
-        ]
-        toll_preference = data.get("toll_preference", "allow")
-        options = {"avoid_features": ["tollways"]} if toll_preference == "avoid" else {}
-        ors = requests.post(
-            "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
-            headers={"Authorization": api_key, "Content-Type": "application/json"},
-            json={"coordinates": coordinates, "instructions": False, "options": options},
-            timeout=30,
-        )
-        if not ors.ok:
-            return jsonify({"status": "error", "message": "OpenRouteService menolak permintaan: " + ors.text[:400]}), 502
-        feature = ors.json()["features"][0]
-        summary = feature["properties"]["summary"]
-        return jsonify({
-            "status": "success",
-            "geometry": feature["geometry"]["coordinates"],
-            "distance_km": round(float(summary["distance"]) / 1000, 2),
-            "duration_minutes": round(float(summary["duration"]) / 60, 1),
-            "toll_preference": toll_preference,
-            "toll_preference_label": "Tanpa Tol" if toll_preference == "avoid" else "Tol diizinkan / rute tercepat",
-            "source": "OpenRouteService / OpenStreetMap"
-        })
-    except (KeyError, TypeError, ValueError):
-        return jsonify({"status": "error", "message": "Koordinat asal atau tujuan tidak valid."}), 400
-    except requests.RequestException as exc:
-        return jsonify({"status": "error", "message": f"Layanan routing tidak dapat dihubungi: {exc}"}), 502
-    except Exception as exc:
-        app.logger.exception("Gagal menghitung rute jalan")
-        return jsonify({"status": "error", "message": str(exc)}), 500
 
 
 @app.route("/api/predict", methods=["POST"])
 def predict():
     try:
-        data = request.get_json(force=True, silent=True) or {}
-        distance_km = float(data.get("delivery_distance_km", 5.0))
-        transport_mode = str(
-            data.get("delivery_transport_mode", "Mobil Van Tertutup")
-        ).strip()
-        regional_cluster = str(
-            data.get("regional_cluster", "Jawa Metropolitan")
-        ).strip()
-        city_name = str(data.get("city_name", "Jakarta Selatan")).strip()
+        data = request.get_json(silent=True) or {}
+        distance = float(data.get("delivery_distance_km"))
+        province = str(data.get("province") or data.get("city_name") or "").strip()
+        cluster = str(data.get("regional_cluster") or "").strip()
+        mode = str(data.get("delivery_transport_mode") or "").strip()
+        raw_speed = data.get("custom_speed_kmh")
+        custom_speed = None if raw_speed in (None, "", 0, "0") else float(raw_speed)
 
-        raw_custom_speed = data.get("custom_speed_kmh", None)
-        custom_speed_kmh = None
-        if raw_custom_speed not in (None, "", 0, "0"):
-            custom_speed_kmh = float(raw_custom_speed)
-            if custom_speed_kmh < 5 or custom_speed_kmh > 150:
-                return (
-                    jsonify({
-                        "status": "error",
-                        "message": "Kecepatan kendaraan harus antara 5 hingga 150 km/jam.",
-                    }),
-                    400,
-                )
+        if not (0.1 <= distance <= 500):
+            return jsonify({"status": "error", "message": "Jarak harus antara 0,1 hingga 500 km."}), 400
+        if province not in set(DATASET["province"]):
+            return jsonify({"status": "error", "message": "Provinsi tidak ditemukan pada dataset."}), 400
+        if cluster not in set(DATASET["regional_cluster"]):
+            return jsonify({"status": "error", "message": "Regional cluster tidak ditemukan pada dataset."}), 400
+        if mode not in set(DATASET["delivery_transport_mode"]):
+            return jsonify({"status": "error", "message": "Moda transportasi tidak ditemukan pada dataset."}), 400
+        if not ((DATASET["province"] == province) & (DATASET["regional_cluster"] == cluster)).any():
+            return jsonify({"status": "error", "message": "Provinsi tersebut tidak terdaftar pada cluster yang dipilih."}), 400
 
-        if distance_km <= 0 or distance_km > 500:
-            return (
-                jsonify({
-                    "status": "error",
-                    "message": "Jarak pengiriman harus antara 0,1 hingga 500 km.",
-                }),
-                400,
-            )
+        pred = predict_from_dataset(distance, province, cluster, mode, custom_speed)
+        pred["history_id"] = save_history({
+            "province": province,
+            "regional_cluster": cluster,
+            "transport_mode": mode,
+            "route_type": pred["route_type"],
+            "distance_km": distance,
+            "speed_kmh": pred["speed_kmh"],
+            "transit_time_minutes": pred["transit_time_minutes"],
+            "risk_level": pred["risk_level"],
+            "status_riwayat": pred["status_riwayat"],
+            "recommendation": pred["recommendation"],
+            "matched_records": pred["matched_records"],
+            "prediction_method": pred["prediction_method"]
+        })
+        return jsonify({"status": "success", "prediction": pred})
+    except (TypeError, ValueError) as exc:
+        return jsonify({"status": "error", "message": str(exc) or "Input tidak valid."}), 400
+    except Exception as exc:
+        app.logger.exception("Prediksi gagal")
+        return jsonify({"status": "error", "message": str(exc)}), 500
 
-        prediction = compute_calibrated_prediction(
-            distance_km,
-            transport_mode,
-            regional_cluster,
-            city_name,
-            custom_speed_kmh,
-        )
 
-        saved_id = save_simulation_to_db(
-            city_name=prediction["city_name"],
-            regional_cluster=regional_cluster,
-            transport_mode=transport_mode,
-            route_type=prediction["route_type"],
-            distance_km=distance_km,
-            speed_kmh=prediction["speed_kmh"],
-            transit_time_minutes=prediction["transit_time_minutes"],
-            risk_level=prediction["risk_level"],
-            status_riwayat=prediction["status_riwayat"],
-            recommendation=prediction["recommendation"],
-        )
-        prediction["history_id"] = saved_id
-        return jsonify({"status": "success", "prediction": prediction})
-    except (TypeError, ValueError):
-        return (
-            jsonify({
-                "status": "error",
-                "message": "Format input angka tidak valid.",
-            }),
-            400,
-        )
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
+init_db()
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)

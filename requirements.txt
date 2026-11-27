@@ -1,5 +1,4 @@
-Flask
-joblib
-pandas
-psycopg2-binary
-requests
+Flask>=3.0,<4.0
+pandas>=2.0,<3.0
+numpy>=1.26,<3.0
+psycopg2-binary>=2.9,<3.0
