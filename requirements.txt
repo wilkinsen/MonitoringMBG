@@ -1,5 +1,8 @@
 Flask
-joblib
 pandas
+numpy
+scikit-learn
+joblib
+supabase
 psycopg2-binary
 requests
