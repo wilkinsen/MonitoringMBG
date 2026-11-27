@@ -13,7 +13,7 @@ app = Flask(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 DATASET_PATH = Path(os.environ.get(
     "MBG_DATASET_PATH",
-    BASE_DIR / "data" / "indonesia_mbg_nationwide_2026.csv"
+    BASE_DIR / "data" / "data/indonesia_mbg_nationwide_enriched_2026-selected-columns.csv"
 ))
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
