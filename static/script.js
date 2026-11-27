@@ -950,13 +950,16 @@ function setupNavigation() {
       const targetId = item.getAttribute('data-section');
       const targetEl = document.getElementById(targetId);
 
-      if (targetEl && mainScrollArea) {
-        const scrollTopTarget = Math.max(targetEl.offsetTop - 20, 0);
+      if (targetEl) {
+        // Desktop memakai area scroll utama; tablet/mobile memakai scroll halaman.
+        const isMobileLayout = window.matchMedia('(max-width: 900px)').matches;
 
-        mainScrollArea.scrollTo({
-          top: scrollTopTarget,
-          behavior: 'smooth'
-        });
+        if (isMobileLayout) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (mainScrollArea) {
+          const scrollTopTarget = Math.max(targetEl.offsetTop - 20, 0);
+          mainScrollArea.scrollTo({ top: scrollTopTarget, behavior: 'smooth' });
+        }
 
         if (targetEl.classList.contains('card')) {
           targetEl.classList.add('card-highlight');
