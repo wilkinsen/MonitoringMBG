@@ -2,6 +2,7 @@ from datetime import datetime
 import glob
 import os
 import pickle
+import requests
 from typing import Optional
 
 import joblib
@@ -406,6 +407,50 @@ def clear_history():
         return jsonify({"status": "error", "message": str(e)}), 500
     finally:
         conn.close()
+
+
+@app.route("/api/route", methods=["POST"])
+def get_real_road_route():
+    """Hitung geometri rute jalan nyata dengan OpenRouteService."""
+    api_key = os.environ.get("ORS_API_KEY")
+    if not api_key:
+        return jsonify({"status": "error", "message": "ORS_API_KEY belum diatur di Environment Variables Vercel."}), 503
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        origin = data.get("origin") or {}
+        destination = data.get("destination") or {}
+        coordinates = [
+            [float(origin["lon"]), float(origin["lat"])],
+            [float(destination["lon"]), float(destination["lat"])],
+        ]
+        toll_preference = data.get("toll_preference", "allow")
+        options = {"avoid_features": ["tollways"]} if toll_preference == "avoid" else {}
+        ors = requests.post(
+            "https://api.openrouteservice.org/v2/directions/driving-car/geojson",
+            headers={"Authorization": api_key, "Content-Type": "application/json"},
+            json={"coordinates": coordinates, "instructions": False, "options": options},
+            timeout=30,
+        )
+        if not ors.ok:
+            return jsonify({"status": "error", "message": "OpenRouteService menolak permintaan: " + ors.text[:400]}), 502
+        feature = ors.json()["features"][0]
+        summary = feature["properties"]["summary"]
+        return jsonify({
+            "status": "success",
+            "geometry": feature["geometry"]["coordinates"],
+            "distance_km": round(float(summary["distance"]) / 1000, 2),
+            "duration_minutes": round(float(summary["duration"]) / 60, 1),
+            "toll_preference": toll_preference,
+            "toll_preference_label": "Tanpa Tol" if toll_preference == "avoid" else "Tol diizinkan / rute tercepat",
+            "source": "OpenRouteService / OpenStreetMap"
+        })
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Koordinat asal atau tujuan tidak valid."}), 400
+    except requests.RequestException as exc:
+        return jsonify({"status": "error", "message": f"Layanan routing tidak dapat dihubungi: {exc}"}), 502
+    except Exception as exc:
+        app.logger.exception("Gagal menghitung rute jalan")
+        return jsonify({"status": "error", "message": str(exc)}), 500
 
 
 @app.route("/api/predict", methods=["POST"])
