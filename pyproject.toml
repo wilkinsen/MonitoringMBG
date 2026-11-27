@@ -11,5 +11,3 @@ dependencies = [
     "supabase"
 ]
 
-[tool.vercel]
-entrypoint = "app.py"
