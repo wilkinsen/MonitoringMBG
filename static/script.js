@@ -1,9 +1,8 @@
+
 let map, originMarker, midMarker, destMarker, routeLine;
 let historyCounter = 1249;
 
 // Database Kota / Kabupaten per Regional Cluster
-// Setiap rute 'water' memakai jalur perairan ber-waypoint (channel -> mulut pelabuhan -> laut lepas)
-// sehingga garis laut TIDAK PERNAH memotong daratan/tanjung/pulau pada jarak berapapun.
 const clusterCityCatalog = {
   'Jawa Metropolitan': {
     'Jakarta Selatan': {
@@ -523,7 +522,6 @@ function populateHistoryLocationFilter() {
   }
 }
 
-
 function statusBadgeClass(status) {
   if (status === 'Tepat Waktu') return 'badge-low';
   if (status === 'Perlu Monitoring') return 'badge-medium';
@@ -605,7 +603,8 @@ async function loadHistory() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+
+document.addEventListener('DOMContentLoaded', async () => {
   const initialCluster = document.getElementById('clusterSelect').value;
   populateCityDropdown(initialCluster);
   updateSpeedControlVisibility();
@@ -621,7 +620,9 @@ document.addEventListener('DOMContentLoaded', () => {
   setupHistoryControls();
   setupLiveFormPreview();
   setupMapResizeObserver();
-  populateHistoryLocationFilter();
+
+  // Muat riwayat dari database setiap kali halaman dibuka atau di-refresh.
+  await loadHistory();
 });
 
 function setupMapResizeObserver() {
@@ -639,7 +640,7 @@ function setupMapResizeObserver() {
   }
 }
 
-// Interpolasi sepanjang multi-waypoint perairan agar rute laut selalu mengikuti alur laut & tidak pernah memotong daratan
+// Interpolasi sepanjang multi-waypoint perairan
 function buildWaterPolyline(waterLoc, distanceKm) {
   const basePath = waterLoc.path;
   const effectiveDist = waterLoc.maxWaterSpanKm
@@ -648,6 +649,7 @@ function buildWaterPolyline(waterLoc, distanceKm) {
 
   const segLengths = [];
   let totalBaseLen = 0;
+
   for (let i = 0; i < basePath.length - 1; i++) {
     const dLat = basePath[i + 1][0] - basePath[i][0];
     const dLng = basePath[i + 1][1] - basePath[i][1];
@@ -656,13 +658,13 @@ function buildWaterPolyline(waterLoc, distanceKm) {
     totalBaseLen += len;
   }
 
-  // Skala jarak relatif terhadap 12 km jalur dasar, tetap mengikuti alur kanal pelabuhan terlebih dahulu
   const ratio = Math.max(effectiveDist / 12.0, 0.25);
   let polyPoints = [basePath[0]];
 
   if (ratio <= 1.0) {
     const targetLen = totalBaseLen * ratio;
     let acc = 0;
+
     for (let i = 0; i < segLengths.length; i++) {
       if (acc + segLengths[i] >= targetLen) {
         const frac = (targetLen - acc) / segLengths[i];
@@ -678,13 +680,13 @@ function buildWaterPolyline(waterLoc, distanceKm) {
       }
     }
   } else {
-    // Setelah keluar dari alur pelabuhan (p0->p1->p2->p3), perpanjang lurus ke arah laut lepas (vektor p2->p3)
     polyPoints = [...basePath];
     const lastIdx = basePath.length - 1;
     const prevIdx = lastIdx - 1;
     const extFactor = Math.min(ratio - 1.0, 4.5);
     const extLat = (basePath[lastIdx][0] - basePath[prevIdx][0]) * extFactor;
     const extLng = (basePath[lastIdx][1] - basePath[prevIdx][1]) * extFactor;
+
     polyPoints.push([
       basePath[lastIdx][0] + extLat,
       basePath[lastIdx][1] + extLng
@@ -727,11 +729,14 @@ function computeRoutePoints(distanceKm, clusterName, cityName, routeType) {
 
 function initMap(distanceKm, clusterName, cityName, moda, speedKmh, estMinutes) {
   const routeType = getRouteType(moda);
-  const { cityKey, loc, origin, mid, dest, polyPoints } = computeRoutePoints(distanceKm, clusterName, cityName, routeType);
+  const { cityKey, loc, origin, mid, dest, polyPoints } =
+    computeRoutePoints(distanceKm, clusterName, cityName, routeType);
+
   const speedDisplay = speedKmh ?? estimatePreviewSpeed(moda, clusterName, cityKey);
   const estText = estMinutes != null ? `${estMinutes} menit` : 'Simulasi rute';
 
   map = L.map('routeMap').setView(origin, 11);
+
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
@@ -767,8 +772,11 @@ function initMap(distanceKm, clusterName, cityName, moda, speedKmh, estMinutes) 
 
 function updateMap(distanceKm, clusterName, cityName, moda, speedKmh, estMinutes) {
   if (!map) return;
+
   const routeType = getRouteType(moda);
-  const { cityKey, loc, origin, mid, dest, polyPoints } = computeRoutePoints(distanceKm, clusterName, cityName, routeType);
+  const { cityKey, loc, origin, mid, dest, polyPoints } =
+    computeRoutePoints(distanceKm, clusterName, cityName, routeType);
+
   const speedDisplay = speedKmh ?? estimatePreviewSpeed(moda, clusterName, cityKey);
   const estText = estMinutes != null ? `${estMinutes} menit` : 'Simulasi rute';
 
@@ -814,10 +822,12 @@ function updateMapInfoLabels(clusterName, cityName, moda, distanceKm, speedDispl
 
   if (cityTag) cityTag.textContent = cityName;
   if (distTag) distTag.textContent = `${distanceKm} km`;
+
   if (typeTag) {
     typeTag.textContent = routeType;
     typeTag.className = routeType === 'Perairan / Laut' ? 'tag-marine' : 'tag-slate';
   }
+
   if (clusterLabel) clusterLabel.textContent = `${cityName} • ${clusterName} (${moda})`;
   if (speedLabel) speedLabel.textContent = `${speedDisplay} km/jam`;
 
@@ -827,6 +837,7 @@ function updateMapInfoLabels(clusterName, cityName, moda, distanceKm, speedDispl
     if (wpDest) wpDest.textContent = loc.destName;
   }
 }
+
 
 function setupLiveFormPreview() {
   const distanceEl = document.getElementById('distanceInput');
@@ -841,7 +852,9 @@ function setupLiveFormPreview() {
     const moda = transportEl.value;
     const klaster = clusterEl.value;
     const kota = cityEl.value;
+
     updateCityNoteDisplay();
+
     if (!Number.isNaN(jarak) && jarak > 0) {
       updateMap(jarak, klaster, kota, moda, null, null);
     }
@@ -861,6 +874,7 @@ function setupLiveFormPreview() {
 
   speedPresetEl.addEventListener('change', () => {
     const val = speedPresetEl.value;
+
     if (val === 'AUTO') {
       customSpeedEl.value = '';
     } else if (val === 'CUSTOM') {
@@ -869,11 +883,13 @@ function setupLiveFormPreview() {
     } else {
       customSpeedEl.value = val;
     }
+
     syncPreview();
   });
 
   customSpeedEl.addEventListener('input', () => {
     const val = customSpeedEl.value.trim();
+
     if (val === '') {
       speedPresetEl.value = 'AUTO';
     } else if (['20', '30', '45', '60'].includes(val)) {
@@ -881,6 +897,7 @@ function setupLiveFormPreview() {
     } else {
       speedPresetEl.value = 'CUSTOM';
     }
+
     syncPreview();
   });
 
@@ -889,10 +906,16 @@ function setupLiveFormPreview() {
 
 function initRegionalChart() {
   const ctx = document.getElementById('regionalChart').getContext('2d');
+
   new Chart(ctx, {
     type: 'bar',
     data: {
-      labels: ['Jawa Metropolitan', 'Luar Jawa Urban', 'Pedesaan & Kepulauan', 'Wilayah 3T'],
+      labels: [
+        'Jawa Metropolitan',
+        'Luar Jawa Urban',
+        'Pedesaan & Kepulauan',
+        'Wilayah 3T'
+      ],
       datasets: [{
         label: 'Rata-rata Transit (Menit)',
         data: [14.4, 16.1, 31.1, 48.3],
@@ -903,8 +926,12 @@ function initRegionalChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: { beginAtZero: true }
+      }
     }
   });
 }
@@ -916,20 +943,27 @@ function setupNavigation() {
   navItems.forEach((item) => {
     item.addEventListener('click', (e) => {
       e.preventDefault();
+
       navItems.forEach((nav) => nav.classList.remove('active'));
       item.classList.add('active');
 
       const targetId = item.getAttribute('data-section');
       const targetEl = document.getElementById(targetId);
+
       if (targetEl && mainScrollArea) {
         const scrollTopTarget = Math.max(targetEl.offsetTop - 20, 0);
-        mainScrollArea.scrollTo({ top: scrollTopTarget, behavior: 'smooth' });
+
+        mainScrollArea.scrollTo({
+          top: scrollTopTarget,
+          behavior: 'smooth'
+        });
 
         if (targetEl.classList.contains('card')) {
           targetEl.classList.add('card-highlight');
           setTimeout(() => targetEl.classList.remove('card-highlight'), 900);
         }
       }
+
       if (targetId === 'section-map' && map) {
         setTimeout(() => map.invalidateSize(), 250);
       }
@@ -945,8 +979,13 @@ function applyHistoryFilter() {
   rows.forEach((row) => {
     const rowStatus = row.getAttribute('data-status');
     const rowCity = row.getAttribute('data-city');
-    const matchStatus = (selectedStatus === 'ALL' || rowStatus === selectedStatus);
-    const matchCity = (selectedCity === 'ALL' || rowCity === selectedCity);
+
+    const matchStatus =
+      (selectedStatus === 'ALL' || rowStatus === selectedStatus);
+
+    const matchCity =
+      (selectedCity === 'ALL' || rowCity === selectedCity);
+
     row.style.display = (matchStatus && matchCity) ? '' : 'none';
   });
 }
@@ -960,17 +999,24 @@ function setupHistoryControls() {
   filterCitySelect.addEventListener('change', applyHistoryFilter);
 
   clearBtn.addEventListener('click', async () => {
-    if (!window.confirm('Hapus seluruh riwayat simulasi yang tersimpan di database?')) return;
+    if (!window.confirm('Hapus seluruh riwayat simulasi yang tersimpan di database?')) {
+      return;
+    }
+
     clearBtn.disabled = true;
+
     try {
       const response = await fetch('/api/history/clear', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
+
       const data = await response.json();
+
       if (!response.ok || data.status !== 'success') {
         throw new Error(data.message || 'Riwayat gagal dihapus.');
       }
+
       await loadHistory();
     } catch (error) {
       alert(`Gagal menghapus riwayat: ${error.message}`);
@@ -980,13 +1026,18 @@ function setupHistoryControls() {
   });
 }
 
+
 function setupPredictionForm() {
   const form = document.getElementById('predictForm');
   const submitBtn = form.querySelector('button[type="submit"]');
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const jarak = parseFloat(document.getElementById('distanceInput').value);
+
+    const jarak = parseFloat(
+      document.getElementById('distanceInput').value
+    );
+
     const moda = document.getElementById('transportSelect').value;
     const klaster = document.getElementById('clusterSelect').value;
     const kota = document.getElementById('citySelect').value;
@@ -998,7 +1049,9 @@ function setupPredictionForm() {
     try {
       const response = await fetch('/api/predict', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           delivery_distance_km: jarak,
           delivery_transport_mode: moda,
@@ -1009,21 +1062,33 @@ function setupPredictionForm() {
       });
 
       const data = await response.json();
+
       if (data.status === 'success') {
         const pred = data.prediction;
         const minutes = Number(pred.transit_time_minutes);
         const safeCity = pred.city_name || kota;
         const safeRouteType = pred.route_type || getRouteType(moda);
-        const safeSpeed = pred.speed_kmh ?? Number((jarak / (minutes / 60)).toFixed(1));
-        const safeDatasetSpeed = pred.dataset_avg_speed_kmh ?? (datasetAvgSpeeds[moda] || 17.0);
-        const routeTagClass = safeRouteType === 'Perairan / Laut' ? 'tag-marine' : 'tag-slate';
+
+        const safeSpeed = pred.speed_kmh ??
+          Number((jarak / (minutes / 60)).toFixed(1));
+
+        const safeDatasetSpeed = pred.dataset_avg_speed_kmh ??
+          (datasetAvgSpeeds[moda] || 17.0);
+
+        const routeTagClass =
+          safeRouteType === 'Perairan / Laut'
+            ? 'tag-marine'
+            : 'tag-slate';
+
         const speedSourceText = pred.is_custom_speed
           ? `Kecepatan: ${safeSpeed} km/jam (Pilihan Manual)`
           : `Kecepatan: ${safeSpeed} km/jam (Dataset: ${safeDatasetSpeed} km/jam)`;
 
         const box = document.getElementById('predictionResult');
         box.classList.remove('hidden');
-        document.getElementById('resultMinutes').textContent = `${minutes} menit`;
+
+        document.getElementById('resultMinutes').textContent =
+          `${minutes} menit`;
 
         const badge = document.getElementById('resultBadge');
         badge.className = `badge ${pred.badge_class}`;
@@ -1032,20 +1097,34 @@ function setupPredictionForm() {
         const locChip = document.getElementById('resultLocationChip');
         const routeTypeEl = document.getElementById('resultRouteType');
         const speedEl = document.getElementById('resultSpeed');
-        if (locChip) locChip.textContent = `Lokasi: ${safeCity}`;
-        if (routeTypeEl) routeTypeEl.textContent = `Jalur: ${safeRouteType}`;
-        if (speedEl) speedEl.textContent = speedSourceText;
 
-        document.getElementById('resultRecommendation').textContent = pred.recommendation;
+        if (locChip) {
+          locChip.textContent = `Lokasi: ${safeCity}`;
+        }
+
+        if (routeTypeEl) {
+          routeTypeEl.textContent = `Jalur: ${safeRouteType}`;
+        }
+
+        if (speedEl) {
+          speedEl.textContent = speedSourceText;
+        }
+
+        document.getElementById('resultRecommendation').textContent =
+          pred.recommendation;
 
         updateMap(jarak, klaster, safeCity, moda, safeSpeed, minutes);
 
+        // Muat ulang riwayat setelah prediksi berhasil disimpan server.
         await loadHistory();
+
       } else {
         alert('Terjadi kesalahan: ' + data.message);
       }
+
     } catch (err) {
       alert('Gagal terhubung ke server Flask: ' + err.message);
+
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = 'Prediksi Waktu Transit';
