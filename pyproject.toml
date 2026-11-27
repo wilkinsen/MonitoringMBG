@@ -1,3 +1,4 @@
+
 [project]
 name = "monitoring-mbg"
 version = "1.0.0"
@@ -9,7 +10,8 @@ dependencies = [
     "scikit-learn",
     "joblib",
     "supabase",
-    "psycopg2-binary"
+    "psycopg2-binary",
+    "requests"
 ]
 
 [tool.vercel]
